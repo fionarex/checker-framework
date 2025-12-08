@@ -1,5 +1,7 @@
+import org.checkerframework.checker.trust.qual.ClassTrust;
 import org.checkerframework.checker.trust.qual.Trust;
 
+@ClassTrust(level = 2)
 class TrustLevelTwo {
   public TrustLevelTwo() {}
 
@@ -18,7 +20,6 @@ class TrustLevelTwo {
 
 public class Basic {
   void test() {
-    @Trust(level = 2)
     TrustLevelTwo o = new TrustLevelTwo();
 
     int result;

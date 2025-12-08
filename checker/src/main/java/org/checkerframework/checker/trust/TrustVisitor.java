@@ -5,7 +5,9 @@ import com.sun.source.tree.MethodTree;
 import java.util.HashMap;
 import java.util.Map;
 import javax.lang.model.element.AnnotationValue;
+import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
+import org.checkerframework.checker.trust.qual.ClassTrust;
 import org.checkerframework.checker.trust.qual.Trust;
 import org.checkerframework.common.basetype.BaseTypeChecker;
 import org.checkerframework.common.basetype.BaseTypeVisitor;
@@ -40,10 +42,19 @@ public class TrustVisitor extends BaseTypeVisitor<TrustAnnotatedTypeFactory> {
     super.processMethodTree(className, tree);
 
     ExecutableElement method = TreeUtils.elementFromDeclaration(tree);
+    Integer trustLevel = null;
     if (atypeFactory.getDeclAnnotation(method, Trust.class) != null) {
-      methodTrustLevels.put(
-          atypeFactory.getAnnotatedType(method),
-          getLevel(atypeFactory.getDeclAnnotation(method, Trust.class).getElementValues()));
+      trustLevel = getLevel(atypeFactory.getDeclAnnotation(method, Trust.class).getElementValues());
+    } else {
+      javax.lang.model.element.Element enclosing = method.getEnclosingElement();
+      if (atypeFactory.getDeclAnnotation(enclosing, ClassTrust.class) != null) {
+        trustLevel =
+            getLevel(
+                atypeFactory.getDeclAnnotation(enclosing, ClassTrust.class).getElementValues());
+      }
+    }
+    if (trustLevel != null) {
+      methodTrustLevels.put(atypeFactory.getAnnotatedType(method), trustLevel);
     }
   }
 
@@ -65,10 +76,23 @@ public class TrustVisitor extends BaseTypeVisitor<TrustAnnotatedTypeFactory> {
       Integer receiverTrustLevel = null;
       if (receiverType.getPrimaryAnnotation(Trust.class) != null) {
         receiverTrustLevel =
-            getLevel(receiverType.getPrimaryAnnotation(Trust.class).getElementValues());
+            getLevel(receiverType.getPrimaryAnnotation(ClassTrust.class).getElementValues());
       }
       if (receiverTrustLevel != null && receiverTrustLevel < trustLevel) {
         checker.reportError(tree, "trust.level.too.low", receiverTrustLevel, trustLevel);
+      }
+      if (receiverTrustLevel == null && (Element) receiverType.getUnderlyingType() != null) {
+        javax.lang.model.element.Element classElement = (Element) receiverType.getUnderlyingType();
+        if (atypeFactory.getDeclAnnotation(classElement, ClassTrust.class) != null) {
+          receiverTrustLevel =
+              getLevel(
+                  atypeFactory
+                      .getDeclAnnotation(classElement, ClassTrust.class)
+                      .getElementValues());
+          if (receiverTrustLevel != null && receiverTrustLevel < trustLevel) {
+            checker.reportError(tree, "trust.level.too.low", receiverTrustLevel, trustLevel);
+          }
+        }
       }
     }
 

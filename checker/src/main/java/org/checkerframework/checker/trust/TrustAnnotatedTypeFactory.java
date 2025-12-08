@@ -2,10 +2,17 @@ package org.checkerframework.checker.trust;
 
 import java.lang.annotation.Annotation;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import javax.lang.model.element.AnnotationMirror;
+import javax.lang.model.element.AnnotationValue;
+import javax.lang.model.element.Element;
+import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.Elements;
 import org.checkerframework.checker.initialization.qual.UnderInitialization;
+import org.checkerframework.checker.trust.qual.ClassTrust;
 import org.checkerframework.checker.trust.qual.Trust;
 import org.checkerframework.common.basetype.BaseAnnotatedTypeFactory;
 import org.checkerframework.common.basetype.BaseTypeChecker;
@@ -22,6 +29,9 @@ public class TrustAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
 
   /** AnnotationMirror for {@link Trust}. */
   protected final AnnotationMirror TRUST;
+
+  /** Cache for class trust levels. */
+  private final Map<TypeElement, Integer> classTrustLevels = new HashMap<>();
 
   /**
    * Creates a {@link TrustAnnotatedTypeFactory}.
@@ -42,7 +52,82 @@ public class TrustAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
    */
   @Override
   protected Set<Class<? extends Annotation>> createSupportedTypeQualifiers() {
-    return getBundledTypeQualifiers(Trust.class);
+    Set<Class<? extends Annotation>> qualifiers = getBundledTypeQualifiers(Trust.class);
+    qualifiers.remove(ClassTrust.class);
+    return qualifiers;
+  }
+
+  /**
+   * Gets the trust level from the annotation element values.
+   *
+   * @param elementValues the map of annotation element values
+   * @return the trust level
+   */
+  protected int getLevel(
+      Map<? extends ExecutableElement, ? extends AnnotationValue> elementValues) {
+    for (Map.Entry<? extends ExecutableElement, ? extends AnnotationValue> entry :
+        elementValues.entrySet()) {
+      if (entry.getKey().getSimpleName().toString().equals("level")) {
+        return (Integer) entry.getValue().getValue();
+      }
+    }
+    return 0;
+  }
+
+  /**
+   * Returns the trust level for a class, using @ClassTrust if present, otherwise 0.
+   *
+   * @param classElement the collection of annotation mirrors on the class element
+   * @return the trust level for the class
+   */
+  public int getClassTrustLevel(Collection<? extends AnnotationMirror> classElement) {
+    if (classElement == null) {
+      return 0;
+    }
+    TypeElement typeElement = null;
+    for (AnnotationMirror am : classElement) {
+      Element e = am.getAnnotationType().asElement();
+      if (e instanceof TypeElement) {
+        typeElement = (TypeElement) e;
+        break;
+      }
+    }
+    if (typeElement == null) {
+      return 0;
+    }
+    if (classTrustLevels.containsKey(typeElement)) {
+      return classTrustLevels.get(typeElement);
+    }
+    AnnotationMirror classTrustAnno =
+        AnnotationUtils.getAnnotationByClass(classElement, ClassTrust.class);
+    int level = 0;
+    if (classTrustAnno != null) {
+      level = getLevel(classTrustAnno.getElementValues());
+    }
+    classTrustLevels.put(typeElement, level);
+    return level;
+  }
+
+  /**
+   * Returns the minimum of two integers.
+   *
+   * @param a the first integer
+   * @param b the second integer
+   * @return the smaller of {@code a} and {@code b}
+   */
+  protected int min(int a, int b) {
+    return a < b ? a : b;
+  }
+
+  /**
+   * Returns the maximum of two integers.
+   *
+   * @param a the first integer
+   * @param b the second integer
+   * @return the larger of {@code a} and {@code b}
+   */
+  protected int max(int a, int b) {
+    return a > b ? a : b;
   }
 
   /**
@@ -99,7 +184,7 @@ public class TrustAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
         QualifierKind subKind,
         AnnotationMirror superAnno,
         QualifierKind superKind) {
-      return AnnotationUtils.areSame(subAnno, superAnno);
+      return getLevel(subAnno.getElementValues()) <= getLevel(superAnno.getElementValues());
     }
 
     /**
@@ -120,7 +205,10 @@ public class TrustAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
         AnnotationMirror a2,
         QualifierKind k2,
         QualifierKind lubKind) {
-      return AnnotationUtils.areSame(a1, a2) ? a1 : TRUST;
+      return min(getLevel(a1.getElementValues()), getLevel(a2.getElementValues()))
+              == getLevel(a1.getElementValues())
+          ? a1
+          : a2;
     }
 
     /**
@@ -141,7 +229,10 @@ public class TrustAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
         AnnotationMirror a2,
         QualifierKind k2,
         QualifierKind glbKind) {
-      return AnnotationUtils.areSame(a1, a2) ? a1 : TRUST;
+      return max(getLevel(a1.getElementValues()), getLevel(a2.getElementValues()))
+              == getLevel(a1.getElementValues())
+          ? a1
+          : a2;
     }
   }
 }
